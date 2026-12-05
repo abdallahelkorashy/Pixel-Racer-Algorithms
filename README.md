@@ -16,7 +16,7 @@ It never draws a line, circle, polygon or text.
 
 ## Demo video
 
-[Watch the demo (autopilot run, 19 s)](assets/demo.mp4). Download it from the `assets` folder if it does not play inline.
+[Watch the demo (autopilot run, full 3 laps, 34 s)](assets/demo.mp4). Download it from the `assets` folder if it does not play inline.
 
 ## Run (Windows)
 
