@@ -5,10 +5,10 @@ from algorithms.s7_scanline_fill import fill_polygon
 from algorithms.s8_transforms import *
 from game.track import *
 
-# Mini-map: the same algorithms run on the world at scale 0.2 (Section 8 scaling matrix)
-SCALE = 0.2
+# Mini-map: the same algorithms run on the world at scale 0.125 (Section 8 scaling matrix)
+SCALE = 0.125
 MW, MH = int(WORLD_W * SCALE), int(WORLD_H * SCALE)
-# Section 8: scaling matrix 0.2 applied to every world coordinate for the mini-map
+# Section 8: scaling matrix 0.125 applied to every world coordinate for the mini-map
 M = scale(SCALE, SCALE)
 
 def build_minimap_layer():

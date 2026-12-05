@@ -24,12 +24,14 @@ OBSTACLES = [(0.35, 0.6, "oil"), (-0.5, 0.0, "bomb"), (-0.9, -0.55, "oil"),
              (-3.3, -0.4, "bomb"), (-3.8, 0.6, "bomb"), (0.6, -0.5, "bomb")]
 RIVALS = [(math.pi / 2 - 0.35, 0.45, 70, PINK, WHITE),
           (math.pi / 2 - 0.8, -0.45, 80, BLUE, CYAN),
-          (math.pi / 2 - 1.3, 0.0, 64, GRASS2, WHITE)]
+          (math.pi / 2 - 1.3, 0.0, 64, CYAN, BLACK)]
 
 class Game:
     LAPS = 3
     MAXV, BOOSTV, OFFV = 120.0, 190.0, 50.0
     BOOST_TIME = 1.6
+    SKID_LIFE = 3.0   # seconds until a skid mark has completely faded
+    MIN_SEP = 26.0    # cars are ~27 px long: keep centres at least this far apart so they never merge
 
     def __init__(self, autopilot=False):
         self.world = build_world_layer()
@@ -45,7 +47,7 @@ class Game:
         self.clock = self.race_time = self.dist = 0.0
         self.laps_done = self.pads_hit = self.bombs_hit = 0
         self.half = self.finished = False
-        self.skids = deque(maxlen=260)
+        self.skids = deque()
         self.obstacles = [dict(x=track_point(t, o)[0], y=track_point(t, o)[1], kind=k,
                                r=9 if k == "oil" else 6, alive=True) for t, o, k in OBSTACLES]
         self.rivals = [dict(t=t, lane=lane, w=spd / 200.0, body=body, cabin=cabin,
@@ -153,17 +155,25 @@ class Game:
             r["t"] -= r["w"] * dt
             r["x"], r["y"] = track_point(r["t"], r["lane"])
             r["h"] = track_heading(r["t"], r["lane"])
-            if self.hit_cd <= 0 and math.hypot(self.x - r["x"], self.y - r["y"]) < 16:
-                dx, dy = self.x - r["x"], self.y - r["y"]
-                n = math.hypot(dx, dy) or 1.0
-                self.x, self.y = self.x + dx / n * 6, self.y + dy / n * 6
-                self.v *= 0.5
-                self.impact(0.7)
-                self.hit_cd = 0.6
+            dx, dy = self.x - r["x"], self.y - r["y"]
+            dist = math.hypot(dx, dy)
+            if dist < self.MIN_SEP:
+                # push-out every frame: move the player along the line between the cars until they are MIN_SEP apart
+                n = dist or 1.0
+                if dist == 0:
+                    dx, dy = 1.0, 0.0
+                self.x, self.y = r["x"] + dx / n * self.MIN_SEP, r["y"] + dy / n * self.MIN_SEP
+                if self.hit_cd <= 0:
+                    self.v *= 0.5
+                    self.impact(0.7)
+                    self.hit_cd = 0.6
         if skidding and abs(self.v) > 20:
             # Section 8: rotation + translation place the two rear-wheel points where skid marks are added
             R = compose(translate(self.x, self.y), rotate(self.heading))
-            self.skids.extend(apply(R, w) for w in ((-8, -7), (-8, 7)))
+            self.skids.extend(apply(R, w) + (self.clock,) for w in ((-8, -5), (-8, 5)))
+        # skid marks older than SKID_LIFE seconds are gone
+        while self.skids and self.clock - self.skids[0][2] > self.SKID_LIFE:
+            self.skids.popleft()
         self.update_cam()
 
     # render(): draws one frame, in order: world, skid marks, boost pads, obstacles, rivals, ghost, boost streaks, car, shake, HUD, mini-map
@@ -174,9 +184,17 @@ class Game:
         view = translate(-cam[0], -cam[1])
         c, s = abs(math.cos(self.heading)), abs(math.sin(self.heading))
         # Section 4: midpoint ellipse (filled) draws each skid mark, view matrix moves it to screen
-        for sx, sy in self.skids:
+        # the mark fades over SKID_LIFE seconds: solid, then every other pixel, then every 4th pixel, then gone
+        for sx, sy, born in self.skids:
             a, b = apply(view, (sx, sy))
-            midpoint_ellipse(fb, a, b, 2 if c > s else 1, 1 if c > s else 2, SHADOW, filled=True)
+            age = (self.clock - born) / self.SKID_LIFE
+            if age < 0.35:
+                col = SHADOW
+            elif age < 0.7:
+                col = lambda px, py: SHADOW if (px + py) & 1 else None
+            else:
+                col = lambda px, py: SHADOW if (px & 1) and (py & 1) else None
+            midpoint_ellipse(fb, a, b, 2 if c > s else 1, 1 if c > s else 2, col, filled=True)
         # Section 8: scale factor pulses over time, so the boost pads grow and shrink
         pulse = 1.0 + 0.08 * math.sin(self.clock * 8)
         for t in PAD_T:
@@ -209,7 +227,7 @@ class Game:
             draw_car(fb, r["x"], r["y"], r["h"], cam, r["body"], r["cabin"])
         # Section 8: shear amount for the car lean, strongest right after an impact
         lean = 0.35 * (self.shake_t / 0.5) * math.sin(self.shake_t * 45)
-        # Section 8: ghost car = same car drawn with a reflection matrix across the vertical line x = CX, dithered
+        # Section 8: ghost car = same car drawn with a reflection matrix across the vertical line x = CX, drawn as an outline only
         if self.ghost_on:
             draw_car(fb, self.x, self.y, self.heading, cam, WHITE, CYAN, self.car_scale,
                      pre=reflect_about_vertical_line(CX), ghost=True)
@@ -225,6 +243,6 @@ class Game:
         if self.shake_t > 0:
             shear_framebuffer(fb, 0.16 * (self.shake_t / 0.5) * math.sin(self.shake_t * 40))
         draw_hud(fb, self)
-        # Mini-map: same algorithms at scale 0.2, drawn in the top-right corner
+        # Mini-map: same algorithms at scale 0.125, drawn in the top-right corner
         if self.map_on:
             draw_minimap(fb, self.mini, self, W - MW - 4, 4)
