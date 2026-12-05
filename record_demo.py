@@ -10,6 +10,7 @@ pygame.display.set_mode((W * SCALE, H * SCALE))
 g, fb = Game(autopilot=True), Framebuffer(W, H)
 surf = pygame.image.frombuffer(fb.data, (W, H), "P")
 surf.set_palette(PALETTE)
+frame = pygame.Surface((W, H)).convert()  # convert() once, outside the loop
 os.makedirs("shots", exist_ok=True)
 ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                        "-s", "%dx%d" % (W * SCALE, H * SCALE), "-r", "30", "-i", "-",
@@ -18,7 +19,8 @@ done = set()
 for i in range(int(secs * 30)):
     g.update(1 / 30, Input())
     g.render(fb)
-    big = pygame.transform.scale(surf.convert(), (W * SCALE, H * SCALE))
+    frame.blit(surf, (0, 0))
+    big = pygame.transform.scale(frame, (W * SCALE, H * SCALE))
     ff.stdin.write(pygame.image.tostring(big, "RGB"))
     for name, cond in (("boost", g.boost_t > 1.0), ("impact", g.shake_t > 0.35),
                        ("oil_spin", g.spin_t > 0.5), ("late", i == int(secs * 30) - 40)):

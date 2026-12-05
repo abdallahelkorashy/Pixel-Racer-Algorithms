@@ -49,15 +49,15 @@ Goal: finish 3 laps. Drive over the yellow **boost pads**, avoid **bombs** (slow
 | Section | Algorithm function(s) | What appears on screen |
 | --- | --- | --- |
 | 1. Pixel grid | `put_pixel` (`Framebuffer.put_pixel`) | The whole 400x300 pixel framebuffer and the 16-colour retro palette. Every other algorithm ends up calling `put_pixel`. |
-| 2. Line drawing | `dda_line`, `bresenham_line` | Track borders (outer wall), dashed centre line, start/finish checkered line, speedometer needle (Bresenham) and its tail (DDA). Also tick marks, bomb fuses, boost bar frame, boost speed streaks (DDA) and mini-map border. |
+| 2. Line drawing | `dda_line`, `bresenham_line` | Track borders (outer wall), dashed centre line, start/finish checkered line, speedometer needle (Bresenham) and its tail (DDA). Also tick marks, bomb fuses, boost bar frame, boost speed streaks (DDA), the ghost car's outline (Bresenham lines along its body and cabin edges) and mini-map border. |
 | 3. Midpoint circle | `midpoint_circle` | Wheels and tyres, round obstacles (oil slicks and bombs), the speedometer dial and its tick marks (placed around the dial), bushes, mini-map dots. |
 | 4. Midpoint ellipse | `midpoint_ellipse` | The car's shadow, the oval track corners (the road edges are ellipses), skid marks, and the pond in the middle. |
 | 7. Convex polygon fill | `fill_polygon` (scan-line style) | The car body polygon (plus cabin, stripe, spoiler) and the rival cars, the grass, road and ground fills, boost pads, boost bar, mini-map ground and road. |
-| 8. Transformations | `translate`, `rotate`, `scale`, `shear`, `reflect_about_vertical_line`, `compose`, `apply_all`, `shear_framebuffer` | Rotation of the car around its centre, translation every frame (the car moves along its heading), scaling (car grows on boost, boost pads pulse, the mini-map), reflection for the ghost car, shearing for the car lean and the screen shake when you hit something. |
+| 8. Transformations | `translate`, `rotate`, `scale`, `shear`, `reflect_about_vertical_line`, `compose`, `apply_all`, `shear_framebuffer` | Rotation of the car around its centre, translation every frame (the car moves along its heading), scaling (car grows on boost, boost pads pulse, the mini-map), reflection for the ghost car (the path mirrored across the vertical line x = CX), shearing for the car lean and the screen shake when you hit something. |
 
 Note on Section 7: every shape filled with `fill_polygon` is convex (rectangles, the car hexagons, ellipse outlines used as polygons) except the small yellow chevron arrow on the boost pads. That arrow has a notch on its left side, but each scan line still crosses it exactly twice, so the same smaller-x-to-larger-x fill gives the right result. The file is still called `s7_scanline_fill.py` because the file names are kept from the first version.
 
-The **mini-map** (top-right corner, toggle with M) runs the same algorithms at **scale 0.2**: the world is scaled by a 0.2 scaling matrix, then drawn with `fill_polygon`, `bresenham_line`, `dda_line` and `midpoint_circle`.
+The **mini-map** (top-right corner, toggle with M) runs the same algorithms at **scale 0.125** (80x60 pixels): the world is scaled by a 0.125 scaling matrix, then drawn with `fill_polygon`, `bresenham_line`, `dda_line` and `midpoint_circle`.
 
 ### How to explain each section in 20 seconds
 

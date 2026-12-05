@@ -16,6 +16,9 @@ def main():
     fb = Framebuffer(W, H)
     surf = pygame.image.frombuffer(fb.data, (W, H), "P")
     surf.set_palette(PALETTE)
+    # convert() once, before the loop: a display-format frame we copy the 8-bit framebuffer into
+    frame = pygame.Surface((W, H)).convert()
+    big = pygame.Surface((W * SCALE, H * SCALE)).convert()
     running = True
     while running:
         dt = min(clock.tick(60) / 1000.0, 0.05)
@@ -34,7 +37,9 @@ def main():
                               k[pygame.K_LEFT] or k[pygame.K_a], k[pygame.K_RIGHT] or k[pygame.K_d]))
         # All drawing happens in game.render(fb), which uses only our algorithms through put_pixel
         game.render(fb)
-        screen.blit(pygame.transform.scale(surf.convert(), (W * SCALE, H * SCALE)), (0, 0))
+        frame.blit(surf, (0, 0))
+        pygame.transform.scale(frame, (W * SCALE, H * SCALE), big)
+        screen.blit(big, (0, 0))
         pygame.display.flip()
     pygame.quit()
 
