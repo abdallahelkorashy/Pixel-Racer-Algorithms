@@ -8,7 +8,7 @@ from game.font import draw_text, text_width
 
 DIAL_R = 26
 DIAL_C = (W - 32, H - 32)
-KMH_MAX = 220.0
+KMH_MAX = 300.0
 
 # Section 3 + 2 + 8: speedometer = midpoint circles (dial), Bresenham lines (ticks, needle), rotation matrix places them
 def draw_speedometer(fb, speed_px):
@@ -53,13 +53,15 @@ def draw_hud(fb, g):
     draw_text(fb, 4, 4, "LAP %d/%d" % (min(g.laps_done + 1, g.LAPS), g.LAPS), WHITE, 1, BLACK)
     draw_text(fb, 4, 12, "SCORE %d" % g.score, YELLOW, 1, BLACK)
     draw_text(fb, 4, 20, "TIME %.1f" % g.race_time, LGRAY, 1, BLACK)
+    draw_text(fb, 4, 28, "POS %d/4" % g.pos, CYAN, 1, BLACK)
     draw_speedometer(fb, g.v)
     draw_boost_bar(fb, g.boost_t / g.BOOST_TIME)
     if g.clock < 3.0 and not g.finished:
         s = "ARROWS = DRIVE"
         draw_text(fb, (W - text_width(s, 2)) // 2, 120, s, WHITE, 2, BLACK)
     if g.finished:
-        for s, y, c, sc in (("FINISH!", 105, YELLOW, 3),
-                            ("SCORE %d  TIME %.1f" % (g.score, g.race_time), 130, WHITE, 1),
-                            ("R = RESTART", 140, LGRAY, 1)):
+        for s, y, c, sc in (("FINISH!", 100, YELLOW, 3),
+                            ("POS %d/4" % g.pos, 122, CYAN, 2),
+                            ("SCORE %d  TIME %.1f" % (g.score, g.race_time), 138, WHITE, 1),
+                            ("R = RESTART", 148, LGRAY, 1)):
             draw_text(fb, (W - text_width(s, sc)) // 2, y, s, c, sc, BLACK)
