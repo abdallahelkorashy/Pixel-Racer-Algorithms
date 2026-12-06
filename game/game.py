@@ -22,13 +22,17 @@ PAD_T = [0.9, -1.2, -2.6, -4.0]
 OBSTACLES = [(0.35, 0.6, "oil"), (-0.5, 0.0, "bomb"), (-0.9, -0.55, "oil"),
              (-1.8, 0.35, "bomb"), (-2.0, -0.6, "bomb"), (-2.9, 0.5, "oil"),
              (-3.3, -0.4, "bomb"), (-3.8, 0.6, "bomb"), (0.6, -0.5, "bomb")]
-RIVALS = [(math.pi / 2 - 0.35, 0.45, 70, PINK, WHITE),
-          (math.pi / 2 - 0.8, -0.45, 80, BLUE, CYAN),
-          (math.pi / 2 - 1.3, 0.0, 64, CYAN, BLACK)]
+# the three rivals now start on the same grid as the player, each in its own lane and
+# slightly staggered behind the start line, so they race each other from the same place
+RIVALS = [(math.pi / 2 + 0.42, -0.45, 145, PINK, WHITE),
+          (math.pi / 2 + 0.56, 0.45, 120, BLUE, CYAN),
+          (math.pi / 2 + 0.70, 0.45, 134, CYAN, BLACK)]
+# the three lanes a rival is allowed to pick from when it wants to go round another car
+LANES = (-0.45, 0.0, 0.45)
 
 class Game:
     LAPS = 3
-    MAXV, BOOSTV, OFFV = 120.0, 190.0, 50.0
+    MAXV, BOOSTV, OFFV = 170.0, 260.0, 50.0
     BOOST_TIME = 1.6
     SKID_LIFE = 3.0   # seconds until a skid mark has completely faded
     MIN_SEP = 26.0    # cars are ~27 px long: keep centres at least this far apart so they never merge
@@ -50,11 +54,25 @@ class Game:
         self.skids = deque()
         self.obstacles = [dict(x=track_point(t, o)[0], y=track_point(t, o)[1], kind=k,
                                r=9 if k == "oil" else 6, alive=True) for t, o, k in OBSTACLES]
+        # prog = how far each rival has driven, counted from the start line (negative = still behind it)
+        self.final_pos = None
         self.rivals = [dict(t=t, lane=lane, w=spd / 200.0, body=body, cabin=cabin,
                             x=track_point(t, lane)[0], y=track_point(t, lane)[1],
-                            h=track_heading(t, lane)) for t, lane, spd, body, cabin in RIVALS]
+                            h=track_heading(t, lane), prog=math.pi / 2 - t, done=False,
+                            slow_t=0.0, spin_t=0.0, spin_ang=0.0,
+                            tlane=lane, home=lane, lane_cd=0.0, hold_t=0.0)
+                       for t, lane, spd, body, cabin in RIVALS]
         self.cam = (0, 0)
         self.update_cam()
+
+    # 1st, 2nd, 3rd or 4th: how far every car has driven from the start line
+    @property
+    def pos(self):
+        if self.final_pos:
+            return self.final_pos
+        ta = math.atan2((self.y - CY) / MID[1], (self.x - CX) / MID[0])
+        mine = self.laps_done + ((math.pi / 2 - ta) % (2 * math.pi)) / (2 * math.pi)
+        return 1 + sum(1 for r in self.rivals if r["prog"] / (2 * math.pi) > mine)
 
     @property
     def score(self):
@@ -109,7 +127,7 @@ class Game:
             if not road:
                 vmax = min(vmax, self.OFFV)
             if self.v > vmax:
-                self.v = max(vmax, self.v - 260.0 * dt)
+                self.v = max(vmax, self.v - 400.0 * dt)
             self.v = max(self.v, -40.0)
             self.heading += steer * 2.6 * min(1.0, abs(self.v) / 45.0) \
                 * (1 if self.v >= 0 else -1) * dt
@@ -134,6 +152,8 @@ class Game:
             self.laps_done += 1
             self.half = False
             self.finished = self.laps_done >= self.LAPS
+            if self.finished:
+                self.final_pos = self.pos
         for t in PAD_T:
             bx, by = track_point(t, 0.0)
             if self.pad_cd <= 0 and math.hypot(self.x - bx, self.y - by) < 13:
@@ -143,7 +163,10 @@ class Game:
         target = 1.25 if self.boost_t > 0 else 1.0
         self.car_scale += (target - self.car_scale) * min(1.0, 8 * dt)
         for o in self.obstacles:
-            if o["alive"] and math.hypot(self.x - o["x"], self.y - o["y"]) < o["r"] + 6:
+            if not o["alive"]:
+                continue
+            # the player
+            if math.hypot(self.x - o["x"], self.y - o["y"]) < o["r"] + 6:
                 if o["kind"] == "bomb":
                     o["alive"] = False
                     self.bombs_hit += 1
@@ -151,10 +174,60 @@ class Game:
                     self.impact()
                 elif self.oil_cd <= 0 and self.spin_t <= 0:
                     self.spin_t, self.oil_cd = 0.9, 1.6
+            # the rivals: a bomb goes off and slows them down, oil makes them spin out for a moment
+            for r in self.rivals:
+                if o["alive"] and r["slow_t"] <= 0 and math.hypot(r["x"] - o["x"], r["y"] - o["y"]) < o["r"] + 6:
+                    if o["kind"] == "bomb":
+                        o["alive"] = False
+                        r["slow_t"] = 1.2
+                    else:
+                        r["slow_t"], r["spin_t"] = 0.9, 0.9
+        # where the player is, in lane and lap terms, so a rival can treat him like any other car
+        pa = math.atan2((self.y - CY) / MID[1], (self.x - CX) / MID[0])
+        p_lap = self.laps_done + ((math.pi / 2 - pa) % (2 * math.pi)) / (2 * math.pi)
+        p_off = (math.hypot((self.x - CX) / MID[0], (self.y - CY) / MID[1]) - 1.0) * MID[0] / LANE
         for r in self.rivals:
-            r["t"] -= r["w"] * dt
+            # a rival stuck behind another car pulls out into a free lane to go round it
+            r["lane_cd"] = max(0.0, r["lane_cd"] - dt)
+            r["hold_t"] = max(0.0, r["hold_t"] - dt)
+            if not r["done"]:
+                blocked = (any(o is not r and o["prog"] > r["prog"]
+                              and math.hypot(o["x"] - r["x"], o["y"] - r["y"]) < 33
+                              and abs(o["lane"] - r["lane"]) < 0.35
+                              for o in self.rivals)
+                           # the player counts as one more car to get past
+                           or (p_lap > r["prog"] / (2 * math.pi)
+                               and math.hypot(self.x - r["x"], self.y - r["y"]) < 33
+                               and abs(p_off - r["lane"]) < 0.35))
+                if blocked and r["lane_cd"] <= 0:
+                    for cand in sorted(LANES, key=lambda L: abs(L - r["lane"])):
+                        if abs(cand - r["lane"]) < 0.2:
+                            continue
+                        if any(abs(o["lane"] - cand) < 0.3 and abs(o["prog"] - r["prog"]) < 0.3
+                               for o in self.rivals if o is not r):
+                            continue
+                        if abs(cand - p_off) < 0.35 and math.hypot(self.x - r["x"], self.y - r["y"]) < 90:
+                            continue
+                        r["tlane"], r["lane_cd"], r["hold_t"] = cand, 1.2, 2.6
+                        break
+                elif r["hold_t"] <= 0:
+                    r["tlane"] = r["home"]
+            r["lane"] += (r["tlane"] - r["lane"]) * min(1.0, 4.0 * dt)
+            if not r["done"]:
+                sp = 0.2 if r["slow_t"] > 0 else 1.0
+                r["t"] -= r["w"] * dt * sp
+                r["prog"] += r["w"] * dt * sp
+                r["slow_t"] = max(0.0, r["slow_t"] - dt)
+                if r["prog"] >= 2 * math.pi * self.LAPS:
+                    r["done"] = True
             r["x"], r["y"] = track_point(r["t"], r["lane"])
-            r["h"] = track_heading(r["t"], r["lane"])
+            # oil makes a rival spin on the spot, then it straightens itself out again
+            if r["spin_t"] > 0:
+                r["spin_t"] -= dt
+                r["spin_ang"] += 7.0 * dt
+            else:
+                r["spin_ang"] *= 0.85
+            r["h"] = track_heading(r["t"], r["lane"]) + r["spin_ang"]
             dx, dy = self.x - r["x"], self.y - r["y"]
             dist = math.hypot(dx, dy)
             if dist < self.MIN_SEP:
@@ -167,6 +240,25 @@ class Game:
                     self.v *= 0.5
                     self.impact(0.7)
                     self.hit_cd = 0.6
+        # the race ends when the player finishes, or when all the rivals have finished and parked
+        if not self.finished and all(r["done"] for r in self.rivals):
+            self.finished = True
+            self.final_pos = self.pos
+        # rivals bump into each other: the one behind is shoved back and loses speed
+        for i, a in enumerate(self.rivals):
+            for b in self.rivals[i + 1:]:
+                d = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+                if 0 < d < self.MIN_SEP:
+                    ahead, behind = (a, b) if a["prog"] > b["prog"] else (b, a)
+                    nudge = (self.MIN_SEP - d) * 0.006
+                    ahead["t"] -= nudge
+                    ahead["prog"] += nudge
+                    behind["t"] += nudge
+                    behind["prog"] -= nudge
+                    behind["slow_t"] = max(behind["slow_t"], 0.1)
+                    for r in (ahead, behind):
+                        r["x"], r["y"] = track_point(r["t"], r["lane"])
+                        r["h"] = track_heading(r["t"], r["lane"]) + r["spin_ang"]
         if skidding and abs(self.v) > 20:
             # Section 8: rotation + translation place the two rear-wheel points where skid marks are added
             R = compose(translate(self.x, self.y), rotate(self.heading))
